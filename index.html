@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PDF Küçültücü</title>
+<meta name="description" content="PDF dosyalarını tarayıcıda, yüklemeden küçültür." />
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --text:#1b1e24; --muted:#5d6470; --line:#dcdfe4; --accent:#1f6fe0; --ok:#18864f; --bad:#d23a3a; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#121418; --card:#1a1d23; --text:#e9ebef; --muted:#9ba2ae; --line:#2f3440; --accent:#7fb8ff; --ok:#4cc38a; --bad:#ff6b6b; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:28px; margin:0 0 4px; }
+  .luck { color:var(--muted); margin:0 0 24px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:16px; }
+  .drop { border:2px dashed var(--line); border-radius:12px; padding:36px 16px; text-align:center; cursor:pointer; transition:border-color .15s, background .15s; }
+  .drop.over, .drop:hover { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 6%, transparent); }
+  .drop b { color:var(--accent); }
+  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+  label { font-size:14px; color:var(--muted); }
+  .opts { display:grid; gap:14px; margin-top:16px; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .seg button { flex:1; border:0; background:none; color:var(--text); padding:10px 8px; font:inherit; font-size:14px; cursor:pointer; }
+  .seg button.on { background:var(--accent); color:#fff; }
+  input[type=number] { width:90px; padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--text); font:inherit; }
+  .btn { display:block; width:100%; border:0; border-radius:10px; padding:14px; font:inherit; font-weight:600; font-size:17px; background:var(--accent); color:#fff; cursor:pointer; text-align:center; text-decoration:none; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .bar { height:8px; background:var(--line); border-radius:4px; overflow:hidden; margin:12px 0 6px; }
+  .bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .2s; }
+  .muted { color:var(--muted); font-size:14px; }
+  .big { font-size:24px; font-weight:700; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  canvas.prev { max-width:100%; border:1px solid var(--line); border-radius:8px; margin-top:12px; background:#fff; }
+  .hidden { display:none; }
+  footer { text-align:center; color:var(--muted); font-size:13px; margin-top:24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>PDF Küçültücü</h1>
+  <p class="luck">Sena, UWC başvurunda bol şans! 🍀 Sen çok iyisin, dosyaların da küçük olsun.</p>
+
+  <div class="card">
+    <div id="drop" class="drop" tabindex="0" role="button" aria-label="PDF seç">
+      <div class="big">📄</div>
+      <div><b>PDF seç</b> ya da buraya sürükle</div>
+      <div class="muted" id="fname">Dosya hiçbir yere yüklenmez, her şey bu sayfada olur.</div>
+    </div>
+    <input id="file" type="file" accept="application/pdf,.pdf" class="hidden" />
+
+    <div class="opts">
+      <div>
+        <label>Yöntem</label>
+        <div class="seg" id="mode">
+          <button data-v="smart" class="on">Akıllı (önerilen)</button>
+          <button data-v="light">Hafif: yazı korunur</button>
+          <button data-v="strong">Güçlü: yeniden çiz</button>
+        </div>
+      </div>
+      <div class="row">
+        <label for="target">Hedef boyut (MB, boş bırakılabilir)</label>
+        <input id="target" type="number" min="0.1" step="0.1" placeholder="ör. 2" />
+        <label><input id="gray" type="checkbox" /> Siyah beyaz</label>
+      </div>
+      <div class="row">
+        <label for="q">Kalite (Güçlü mod)</label>
+        <input id="q" type="range" min="30" max="95" value="72" style="flex:1" />
+        <span id="qv" class="muted">72</span>
+      </div>
+      <button id="go" class="btn" disabled>Küçült</button>
+    </div>
+  </div>
+
+  <div id="work" class="card hidden">
+    <div id="status">Hazırlanıyor…</div>
+    <div class="bar"><i id="prog"></i></div>
+    <div class="muted" id="sub"></div>
+  </div>
+
+  <div id="result" class="card hidden">
+    <div class="row" style="justify-content:space-between">
+      <div><div class="muted">Önce</div><div class="big" id="before"></div></div>
+      <div class="big">→</div>
+      <div><div class="muted">Sonra</div><div class="big ok" id="after"></div></div>
+      <div><div class="muted">Kazanç</div><div class="big" id="saved"></div></div>
+    </div>
+    <p class="muted" id="how"></p>
+    <a id="dl" class="btn" download>İndir</a>
+    <canvas id="prev" class="prev"></canvas>
+    <p class="muted">Göndermeden önce indirdiğin dosyayı açıp yazıların okunduğunu kontrol et.</p>
+  </div>
+
+  <footer>Sena için yapıldı · Tamamen tarayıcıda çalışır</footer>
+</main>
+
+<script type="module">
+import { PDFDocument } from './vendor/pdf-lib.esm.min.js';
+import * as pdfjs from './vendor/pdf.min.mjs';
+pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
+
+const $ = (id) => document.getElementById(id);
+let file = null, mode = 'smart';
+const fmt = (b) => b < 1024 * 1024 ? (b / 1024).toFixed(0) + ' KB' : (b / 1024 / 1024).toFixed(2) + ' MB';
+
+$('drop').onclick = () => $('file').click();
+$('drop').onkeydown = (e) => (e.key === 'Enter' || e.key === ' ') && $('file').click();
+$('file').onchange = (e) => pick(e.target.files[0]);
+['dragover', 'dragenter'].forEach((t) => $('drop').addEventListener(t, (e) => { e.preventDefault(); $('drop').classList.add('over'); }));
+['dragleave', 'drop'].forEach((t) => $('drop').addEventListener(t, (e) => { e.preventDefault(); $('drop').classList.remove('over'); }));
+$('drop').addEventListener('drop', (e) => pick(e.dataTransfer.files[0]));
+$('q').oninput = () => ($('qv').textContent = $('q').value);
+document.querySelectorAll('#mode button').forEach((b) => (b.onclick = () => {
+  document.querySelectorAll('#mode button').forEach((x) => x.classList.remove('on'));
+  b.classList.add('on'); mode = b.dataset.v;
+}));
+
+function pick(f) {
+  if (!f) return;
+  if (!/pdf$/i.test(f.type) && !/\.pdf$/i.test(f.name)) { $('fname').textContent = 'Bu bir PDF değil.'; return; }
+  file = f; $('fname').textContent = `${f.name} · ${fmt(f.size)}`; $('go').disabled = false;
+  $('result').classList.add('hidden');
+}
+
+const setP = (txt, frac, sub = '') => { $('status').textContent = txt; $('prog').style.width = (frac * 100).toFixed(0) + '%'; $('sub').textContent = sub; };
+
+// 1) Hafif: yapıyı yeniden yaz (kullanılmayan nesneleri at, nesne akışlarıyla sıkıştır). Yazı ve kalite aynen kalır.
+async function light(bytes) {
+  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+  doc.setProducer(''); doc.setCreator('');
+  return await doc.save({ useObjectStreams: true, addDefaultPage: false });
+}
+
+// 2) Güçlü: her sayfayı yeniden çiz (resim olarak, JPEG), yeni PDF'e koy.
+async function strong(bytes, dpi, q, gray, label) {
+  const task = pdfjs.getDocument({ data: bytes.slice(0) });
+  const src = await task.promise;
+  const out = await PDFDocument.create();
+  for (let i = 1; i <= src.numPages; i++) {
+    setP(label, (i - 1) / src.numPages, `Sayfa ${i} / ${src.numPages} yeniden çiziliyor (${dpi} dpi, kalite ${Math.round(q * 100)})`);
+    const page = await src.getPage(i);
+    const base = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: dpi / 72 });
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvas: c, canvasContext: ctx, viewport: vp }).promise;
+    if (gray) {
+      const img = ctx.getImageData(0, 0, c.width, c.height), d = img.data;
+      for (let k = 0; k < d.length; k += 4) { const y = 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2]; d[k] = d[k + 1] = d[k + 2] = y; }
+      ctx.putImageData(img, 0, 0);
+    }
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', q));
+    const jpg = await out.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+    const p = out.addPage([base.width, base.height]);
+    p.drawImage(jpg, { x: 0, y: 0, width: base.width, height: base.height });
+    c.width = c.height = 0; page.cleanup();
+  }
+  await task.destroy();
+  return await out.save({ useObjectStreams: true });
+}
+
+$('go').onclick = async () => {
+  if (!file) return;
+  $('go').disabled = true; $('work').classList.remove('hidden'); $('result').classList.add('hidden');
+  const orig = new Uint8Array(await file.arrayBuffer());
+  const target = parseFloat($('target').value) > 0 ? parseFloat($('target').value) * 1024 * 1024 : null;
+  const gray = $('gray').checked, q = $('q').value / 100;
+  let best = orig, how = 'Dosya zaten küçük; değiştirilmedi.';
+  const consider = (bytes, label) => { if (bytes.length < best.length) { best = bytes; how = label; } };
+  try {
+    if (mode !== 'strong') {
+      setP('Hafif sıkıştırma…', 0.05);
+      try { consider(await light(orig), 'Hafif sıkıştırma: yazılar ve kalite aynen korundu.'); } catch (e) { console.warn(e); }
+    }
+    const fits = () => !target || best.length <= target;
+    if (mode === 'strong') {
+      consider(await strong(orig, 150, q, gray, 'Yeniden çiziliyor…'), `Sayfalar 150 dpi, kalite ${Math.round(q * 100)} ile yeniden çizildi.`);
+    }
+    if (mode === 'smart') {
+      // Hedef yoksa: yeniden çizim belirgin kazanç sağlıyorsa (%30+) kullan; yazı netliği için 150 dpi.
+      if (!target) {
+        const r = await strong(orig, 150, 0.75, gray, 'Yeniden çizim deneniyor…');
+        if (r.length < best.length * 0.7) { best = r; how = 'Sayfalar 150 dpi ile yeniden çizildi (yazılar resim oldu, okunur).'; }
+      }
+    }
+    // Hedef boyut verildiyse: kaliteyi adım adım düşürerek hedefe in.
+    if (target && !fits() && mode !== 'light') {
+      const steps = [[150, 0.8], [150, 0.65], [130, 0.6], [110, 0.55], [96, 0.5], [85, 0.45], [72, 0.4], [60, 0.35]];
+      for (const [dpi, qq] of steps) {
+        const r = await strong(orig, dpi, Math.min(qq, mode === 'strong' ? q : 1), gray, 'Hedefe iniliyor…');
+        consider(r, `Hedef için ${dpi} dpi, kalite ${Math.round(qq * 100)} ile yeniden çizildi.`);
+        if (fits()) break;
+      }
+    }
+    setP('Bitti', 1);
+    $('before').textContent = fmt(orig.length);
+    $('after').textContent = fmt(best.length);
+    const pct = Math.max(0, Math.round(100 * (1 - best.length / orig.length)));
+    $('saved').textContent = '%' + pct;
+    $('how').textContent = how + (target ? (best.length <= target ? ' Hedefe ulaşıldı ✓' : ' Hedefe inilemedi; en küçük hali bu. "Siyah beyaz"ı dene.') : '');
+    $('how').className = 'muted ' + (target && best.length > target ? 'bad' : '');
+    const url = URL.createObjectURL(new Blob([best], { type: 'application/pdf' }));
+    $('dl').href = url; $('dl').download = file.name.replace(/\.pdf$/i, '') + '-kucuk.pdf';
+    $('dl').textContent = `İndir (${fmt(best.length)})`;
+    // ilk sayfa önizleme
+    const pv = await pdfjs.getDocument({ data: best.slice(0) }).promise;
+    const pg = await pv.getPage(1); const vp = pg.getViewport({ scale: 1 });
+    const cv = $('prev'); const s = Math.min(1.5, 640 / vp.width); const v2 = pg.getViewport({ scale: s });
+    cv.width = v2.width; cv.height = v2.height;
+    await pg.render({ canvas: cv, canvasContext: cv.getContext('2d'), viewport: v2 }).promise;
+    $('result').classList.remove('hidden'); $('work').classList.add('hidden');
+  } catch (e) {
+    console.error(e); setP('Bir sorun oldu: ' + (e.message || e), 0, 'Dosya şifreli ya da bozuk olabilir.');
+  }
+  $('go').disabled = false;
+};
+</script>
+</body>
+</html>
